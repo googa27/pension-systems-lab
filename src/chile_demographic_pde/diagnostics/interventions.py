@@ -85,7 +85,7 @@ def simulate_scenario(
     solver = AgeTransportFEM(
         maximum_age=float(cfg.age[-1]),
         nodes=cfg.age.size,
-        artificial_diffusion=0.015,
+        artificial_diffusion=calibration.config.artificial_diffusion,
     )
     fertility_effect = _ones if fertility_multiplier is None else fertility_multiplier
     mortality_effect = _ones if mortality_multiplier is None else mortality_multiplier
@@ -113,7 +113,7 @@ def simulate_scenario(
             * mortality_effect(age)
         )
 
-    simulation = TwoSexDemographicModel(solver).simulate(
+    simulation = TwoSexDemographicModel(solver, calibration.config.sex_ratio_male).simulate(
         initial_male=calibration.simulation.states_male[-1],
         initial_female=calibration.simulation.states_female[-1],
         fertility_rate=fertility,

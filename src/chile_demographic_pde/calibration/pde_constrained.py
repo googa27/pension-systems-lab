@@ -32,6 +32,7 @@ class PDEConstrainedCalibration:
     iterations: int
     converged: bool
     convergence_history: FloatArray
+    config: ModelConfig
 
 
 class PDEConstrainedCalibrator:
@@ -181,4 +182,5 @@ class PDEConstrainedCalibrator:
             iterations=iterations,
             converged=converged,
             convergence_history=np.asarray(history, dtype=float),
+            config=self.config,
         )

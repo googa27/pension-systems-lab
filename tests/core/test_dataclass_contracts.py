@@ -7,6 +7,7 @@ import pytest
 from chile_demographic_pde.calibration.pde_constrained import (
     PDEConstrainedCalibration,
 )
+from chile_demographic_pde.config import ModelConfig
 from chile_demographic_pde.data.loaders import ProjectData
 from chile_demographic_pde.diagnostics.residuals import DiagnosticReport
 from chile_demographic_pde.dynamics.penalized_trend import TrendForecast
@@ -97,6 +98,7 @@ def _calibration_result() -> PDEConstrainedCalibration:
         iterations=1,
         converged=True,
         convergence_history=values,
+        config=ModelConfig(),
     )
 
 
