@@ -38,9 +38,9 @@ class FittedPoissonTrend:
         steps = np.arange(1, horizon + 1, dtype=float)
         log_mean = self.log_fitted[-1] + slope * steps
         z_score = float(norm.ppf(0.5 + confidence / 2.0))
-        # Local-linear extrapolation uncertainty increases faster than a random walk.
+        # Second-difference innovations accumulate to var_h = sigma^2 * sum(j^2, j=1..h).
         standard_error = np.maximum(self.innovation_scale, 0.03) * np.sqrt(
-            steps * (1.0 + steps / 2.0)
+            steps * (steps + 1.0) * (2.0 * steps + 1.0) / 6.0
         )
         return TrendForecast(
             mean=np.exp(log_mean),

@@ -107,12 +107,12 @@ def _provenance(
     )
 
 
-def test_adjacent_midyear_stocks_become_person_time_exposure() -> None:
+def test_midyear_stock_becomes_calendar_year_person_time_exposure() -> None:
     exposure = annual_central_exposure(_population(), years=[2023, 2024])
 
     np.testing.assert_allclose(
         exposure.values,
-        np.array([[101.0, 103.0], [81.0, 83.0]]),
+        np.array([[100.0, 102.0], [80.0, 82.0]]),
     )
     assert exposure.dims == ("age", "year")
     assert exposure.coords["year"].values.tolist() == [2023, 2024]
@@ -122,47 +122,52 @@ def test_adjacent_midyear_stocks_become_person_time_exposure() -> None:
     assert exposure.attrs["day_count_convention"] == "unit-calendar-year"
 
 
-def test_exposure_default_uses_only_bounded_adjacent_intervals() -> None:
+@pytest.mark.parametrize("growth", [-0.07, 0.006, 0.04])
+def test_exposure_matches_calendar_year_integral_of_an_exponential_population(
+    growth: float,
+) -> None:
+    years = np.arange(2020, 2025)
+    # Stocks at 30 June: year + 1/2 on the calendar axis.
+    stocks = 1e5 * np.exp(growth * (years + 0.5 - 2020))
+    exposure = annual_central_exposure(
+        _population([stocks.tolist(), stocks.tolist()], years=years.tolist())
+    )
+    integral = 1e5 * (np.exp(growth * (years + 1 - 2020)) - np.exp(growth * (years - 2020)))
+    np.testing.assert_allclose(exposure.sel(age=40), integral / growth, rtol=3e-4)
+
+
+def test_exposure_default_covers_first_and_last_stock_years() -> None:
     exposure = annual_central_exposure(_population())
 
-    assert exposure.coords["year"].values.tolist() == [2023, 2024]
-    assert 2025 not in exposure.coords["year"]
+    assert exposure.coords["year"].values.tolist() == [2023, 2024, 2025]
 
 
-def test_exposure_preserves_missing_endpoint_without_imputation() -> None:
+def test_exposure_preserves_missing_stock_without_imputation() -> None:
     population = _population([[100.0, np.nan, 104.0], [80.0, 82.0, np.nan]])
 
     exposure = annual_central_exposure(population)
 
-    assert np.isnan(exposure.sel(age=40, year=2023))
-    assert np.isnan(exposure.sel(age=40, year=2024))
-    assert exposure.sel(age=41, year=2023) == 81.0
-    assert np.isnan(exposure.sel(age=41, year=2024))
+    np.testing.assert_array_equal(exposure.values, population.values)
 
 
-def test_exposure_does_not_extrapolate_terminal_year() -> None:
-    with pytest.raises(ValueError, match="following official stock"):
-        annual_central_exposure(_population(), years=[2025])
+def test_exposure_of_terminal_year_uses_its_own_stock() -> None:
+    exposure = annual_central_exposure(_population(), years=[2025])
+
+    np.testing.assert_array_equal(exposure.values, [[104.0], [84.0]])
 
 
-def test_exposure_rejects_a_series_with_only_one_terminal_stock() -> None:
-    population = _population(
-        [[100.0], [80.0]],
-        years=[2024],
-    )
+def test_exposure_accepts_a_single_stock_year() -> None:
+    exposure = annual_central_exposure(_population([[100.0], [80.0]], years=[2024]))
 
-    with pytest.raises(ValueError, match="two"):
-        annual_central_exposure(population)
+    np.testing.assert_array_equal(exposure.values, [[100.0], [80.0]])
 
 
-def test_exposure_rejects_missing_intermediate_official_year() -> None:
-    population = _population(
-        [[100.0, 104.0], [80.0, 84.0]],
-        years=[2023, 2025],
-    )
+def test_exposure_does_not_interpolate_a_missing_intermediate_year() -> None:
+    population = _population([[100.0, 104.0], [80.0, 84.0]], years=[2023, 2025])
 
-    with pytest.raises(ValueError, match="consecutive"):
-        annual_central_exposure(population)
+    assert annual_central_exposure(population).coords["year"].values.tolist() == [2023, 2025]
+    with pytest.raises(ValueError, match="official stock years"):
+        annual_central_exposure(population, years=[2024])
 
 
 @pytest.mark.parametrize("years", [[2024, 2023], [2023, 2023], [2022]])
@@ -252,10 +257,10 @@ def test_exposure_preserves_provenance_appends_transformation_and_does_not_mutat
     assert exposure.attrs["source_key"] == "ine_population_base2024"
     assert exposure.attrs["source_sha256"] == "a" * 64
     assert exposure.attrs["nested_provenance"] == {"vintage": "base2024"}
-    assert exposure.attrs["transformation_id"] == ("resident-stock-trapezoidal-exposure-v1")
+    assert exposure.attrs["transformation_id"] == ("resident-stock-midyear-exposure-v2")
     assert exposure.attrs["transformation_ids"] == (
         "normalized-official-stock-v1",
-        "resident-stock-trapezoidal-exposure-v1",
+        "resident-stock-midyear-exposure-v2",
     )
 
 
@@ -288,13 +293,13 @@ def test_exposure_updates_canonical_provenance_and_passes_cube_validation() -> N
     assert provenance.observation_end == date(2025, 6, 30)
     assert provenance.dimensions == exposure.dims
     assert provenance.aggregation_rules[0] == ("published resident stock at 30 June")
-    assert "trapezoidal" in provenance.aggregation_rules[-1]
+    assert "midpoint" in provenance.aggregation_rules[-1]
     assert provenance.transformation_ids == (
         "ine-base2024-normalization-v1",
-        "resident-stock-trapezoidal-exposure-v1",
+        "resident-stock-midyear-exposure-v2",
     )
     assert "source_missing_if_official_stock_absent" in provenance.missingness_reason
-    assert "endpoint" in provenance.missingness_reason
+    assert "stock of that year" in provenance.missingness_reason
 
 
 def test_central_death_rate_uses_exact_count_over_person_time_alignment() -> None:
@@ -323,7 +328,7 @@ def test_central_rate_merges_canonical_provenance_and_passes_cube_validation() -
         missingness_reason="population_missing_if_official_stock_absent",
         transformation_ids=("ine-base2024-normalization-v1",),
     ).model_dump(mode="json")
-    exposure = annual_central_exposure(population)
+    exposure = annual_central_exposure(population, years=[2023, 2024])
 
     deaths = _deaths()
     death_source = _source(
@@ -363,13 +368,13 @@ def test_central_rate_merges_canonical_provenance_and_passes_cube_validation() -
     assert provenance.aggregation_rules == (
         "sum registered deaths by age and year",
         "published resident stock at 30 June",
-        "trapezoidal average of adjacent annual resident stocks with unit-calendar-year intervals",
+        "calendar-year person-time by the midpoint rule from the 30 June resident stock",
         "central death rate from exact-aligned death counts and person-time exposure",
     )
     assert provenance.transformation_ids == (
         "deis-death-normalization-v1",
         "ine-base2024-normalization-v1",
-        "resident-stock-trapezoidal-exposure-v1",
+        "resident-stock-midyear-exposure-v2",
         "death-count-central-rate-v1",
     )
     assert "deaths_missing_if_official_count_absent" in provenance.missingness_reason
@@ -396,7 +401,7 @@ def test_central_rate_rejects_conflicting_duplicate_provenance_source_keys() -> 
         missingness_reason="official stock absent",
         transformation_ids=("stock-v1",),
     ).model_dump(mode="json")
-    exposure = annual_central_exposure(population)
+    exposure = annual_central_exposure(population, years=[2023, 2024])
 
     deaths = _deaths()
     deaths.attrs["provenance"] = _provenance(
