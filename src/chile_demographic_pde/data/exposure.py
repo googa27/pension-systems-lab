@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from copy import deepcopy
-from itertools import pairwise
 from numbers import Integral, Real
 from typing import Final, cast
 
@@ -14,10 +13,10 @@ import xarray as xr
 from chile_demographic_pde.core.provenance import SourceRef, VariableProvenance
 from chile_demographic_pde.data.identity import ReleaseIdFactory
 
-_EXPOSURE_TRANSFORMATION: Final = "resident-stock-trapezoidal-exposure-v1"
+_EXPOSURE_TRANSFORMATION: Final = "resident-stock-midyear-exposure-v2"
 _RATE_TRANSFORMATION: Final = "death-count-central-rate-v1"
 _EXPOSURE_AGGREGATION_RULE: Final = (
-    "trapezoidal average of adjacent annual resident stocks with unit-calendar-year intervals"
+    "calendar-year person-time by the midpoint rule from the 30 June resident stock"
 )
 _RATE_AGGREGATION_RULE: Final = (
     "central death rate from exact-aligned death counts and person-time exposure"
@@ -198,7 +197,7 @@ def _exposure_provenance(
         ),
         missingness_reason=(
             f"source={provenance.missingness_reason}; derived exposure missing if "
-            "either adjacent resident-stock endpoint is missing"
+            "the resident stock of that year is missing"
         ),
         transformation_ids=_unique_strings(
             provenance.transformation_ids, (_EXPOSURE_TRANSFORMATION,)
@@ -262,7 +261,7 @@ def _requested_years(
     requested: Sequence[int] | None,
 ) -> list[int]:
     if requested is None:
-        selected = available[:-1]
+        selected = available
     else:
         selected = []
         for value in requested:
@@ -275,11 +274,6 @@ def _requested_years(
             raise ValueError("Requested exposure years must be strictly increasing and unique.")
         if any(year not in available for year in selected):
             raise ValueError("Requested exposure years must be official stock years.")
-    if any(year + 1 not in available for year in selected):
-        raise ValueError(
-            "Every requested exposure year requires the following official stock year; "
-            "terminal stocks are never extrapolated."
-        )
     return selected
 
 
@@ -288,7 +282,12 @@ def annual_central_exposure(
     *,
     years: Sequence[int] | None = None,
 ) -> xr.DataArray:
-    """Integrate adjacent annual resident stocks with the trapezoidal rule."""
+    """Calendar-year person-time from 30 June resident stocks by the midpoint rule.
+
+    INE Base-2024 dates each annual stock at 30 June, the middle of its calendar
+    year, so the year's own stock is a second-order estimate of its person-years.
+    The first and last stock years therefore need no neighbouring stock.
+    """
 
     _require_data_array(population, name="population")
     if "year" not in population.dims:
@@ -310,34 +309,13 @@ def annual_central_exposure(
     if not np.isfinite(values[present]).all() or (values[present] < 0.0).any():
         raise ValueError(
             "Present population stocks must be finite and nonnegative; missing "
-            "official endpoints must be NaN."
+            "official stocks must be NaN."
         )
 
     available = _integer_years(population.coords["year"])
-    if len(available) < 2:
-        raise ValueError("Annual central exposure requires at least two official stock years.")
-    if any(right != left + 1 for left, right in pairwise(available)):
-        raise ValueError("Annual central exposure requires consecutive official stock years.")
     selected = _requested_years(available, years)
 
-    left = population.sel(year=selected).copy(deep=True)
-    right = population.sel(year=[year + 1 for year in selected]).copy(deep=True)
-    right = right.assign_coords(year=selected)
-    try:
-        left, right = xr.align(left, right, join="exact", copy=True)
-    except ValueError as error:
-        raise ValueError(
-            "Adjacent population stocks must have exact non-time coordinate alignment."
-        ) from error
-    exposure_values = 0.5 * (
-        _numeric_values(left, name="population") + _numeric_values(right, name="population")
-    )
-    exposure = xr.DataArray(
-        exposure_values,
-        dims=left.dims,
-        coords=left.coords,
-        name="exposure",
-    )
+    exposure = population.sel(year=selected).copy(deep=True).astype(float).rename("exposure")
     attrs: dict[str, object] = deepcopy(population.attrs)
     attrs.update(
         {
