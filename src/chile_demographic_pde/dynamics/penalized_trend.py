@@ -8,6 +8,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from scipy.optimize import minimize
 from scipy.stats import norm
+from statsmodels.tsa.statespace.structural import UnobservedComponents
 
 FloatArray = NDArray[np.float64]
 
@@ -30,8 +31,15 @@ class FittedPoissonTrend:
     fitted: FloatArray
     penalty: float
     innovation_scale: float
+    endpoint_covariance: FloatArray
 
     def forecast(self, horizon: int, confidence: float = 0.95) -> TrendForecast:
+        """Extrapolate the last fitted slope, with an interval for the latent mean count.
+
+        The interval covers the error of the last two fitted log means and future slope
+        innovations. It leaves out the noise of future counts and the uncertainty of the
+        estimated variances.
+        """
         if horizon < 1:
             raise ValueError("horizon must be positive")
         slope = self.log_fitted[-1] - self.log_fitted[-2] if self.log_fitted.size > 1 else 0.0
@@ -39,14 +47,29 @@ class FittedPoissonTrend:
         log_mean = self.log_fitted[-1] + slope * steps
         z_score = float(norm.ppf(0.5 + confidence / 2.0))
         # Second-difference innovations accumulate to var_h = sigma^2 * sum(j^2, j=1..h).
-        standard_error = np.maximum(self.innovation_scale, 0.03) * np.sqrt(
-            steps * (steps + 1.0) * (2.0 * steps + 1.0) / 6.0
+        innovation_variance = (
+            self.innovation_scale**2 * steps * (steps + 1.0) * (2.0 * steps + 1.0) / 6.0
         )
+        # The extrapolated level is (1 + h) * z[-1] - h * z[-2].
+        loadings = np.column_stack((-steps, 1.0 + steps))
+        endpoint_variance = np.sum((loadings @ self.endpoint_covariance) * loadings, axis=1)
+        standard_error = np.sqrt(innovation_variance + endpoint_variance)
         return TrendForecast(
             mean=np.exp(log_mean),
             lower=np.exp(log_mean - z_score * standard_error),
             upper=np.exp(log_mean + z_score * standard_error),
         )
+
+
+def _noise_variances(log_observations: FloatArray) -> tuple[float, float]:
+    """Observation and slope-innovation variances of a smooth local-linear trend.
+
+    Maximum likelihood separates the two: raw second differences carry six times the
+    observation variance. Percent units keep the optimizer well scaled.
+    """
+    model = UnobservedComponents(100.0 * log_observations, level="smooth trend")
+    observation, innovation = model.fit(disp=False).params / 100.0**2
+    return float(observation), float(innovation)
 
 
 class PenalizedPoissonTrend:
@@ -88,14 +111,18 @@ class PenalizedPoissonTrend:
         )
         log_rate = np.asarray(result.x, dtype=float)
         fitted = exposure * np.exp(log_rate)
-        second_differences = np.diff(log_rate, n=2)
-        innovation_scale = float(
-            np.sqrt(np.mean(second_differences**2)) if second_differences.size else 0.05
-        )
+        observation_variance, innovation_variance = _noise_variances(initial)
+        # Error of the penalized fit: (H^-1)(score noise - penalty * D'D z), H the Hessian.
+        curvature = d2.T @ d2
+        inverse_hessian = np.linalg.inv(np.diag(fitted) + self.penalty * curvature)
+        score_variance = np.maximum(fitted, observation_variance * fitted**2)
+        error_variance = np.diag(score_variance) + self.penalty**2 * innovation_variance * curvature
+        covariance = inverse_hessian @ error_variance @ inverse_hessian
         return FittedPoissonTrend(
             observed=y,
             log_fitted=log_rate,
             fitted=fitted,
             penalty=self.penalty,
-            innovation_scale=max(innovation_scale, 1e-3),
+            innovation_scale=float(np.sqrt(innovation_variance)),
+            endpoint_covariance=covariance[-2:, -2:],
         )
