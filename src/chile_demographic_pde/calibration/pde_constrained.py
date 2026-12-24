@@ -10,7 +10,6 @@ from numpy.typing import NDArray
 from chile_demographic_pde.config import ModelConfig
 from chile_demographic_pde.data.loaders import ProjectData
 from chile_demographic_pde.dynamics.penalized_trend import FittedPoissonTrend, PenalizedPoissonTrend
-from chile_demographic_pde.pde.fem import AgeTransportFEM
 from chile_demographic_pde.pde.model import SimulationResult, TwoSexDemographicModel
 from chile_demographic_pde.pipeline import ReferenceModelResult, fit_reference_model
 
@@ -36,13 +35,13 @@ class PDEConstrainedCalibration:
 
 
 class PDEConstrainedCalibrator:
-    """Alternate between structural Poisson fitting and FEM state propagation.
+    """Alternate between structural Poisson fitting and PDE state propagation.
 
     Conditional on a population path, the smooth log multipliers are fitted by
     penalized Poisson likelihood with PDE-implied counts as offsets.  Conditional
-    on those multipliers, the population path is recomputed by the FEM solver.
+    on those multipliers, the population path is recomputed by the PDE solver.
     The iteration is a transparent, stable alternative to differentiating a
-    large black-box optimizer through every sparse linear solve.
+    large black-box optimizer through every PDE solve.
     """
 
     def __init__(
@@ -66,57 +65,17 @@ class PDEConstrainedCalibrator:
         fertility_scale: FloatArray,
         mortality_scale: FloatArray,
     ) -> SimulationResult:
-        solver = AgeTransportFEM(
-            maximum_age=self.config.maximum_age,
-            nodes=self.config.age_nodes,
-            artificial_diffusion=self.config.artificial_diffusion,
+        return TwoSexDemographicModel(
+            reference.simulation.grid, self.config.sex_ratio_male
+        ).simulate_separable(
+            reference.states_male[0],
+            reference.states_female[0],
+            reference.fertility.rate,
+            reference.mortality_male.rate,
+            reference.mortality_female.rate,
+            fertility_scale,
+            mortality_scale,
         )
-
-        def fertility(age: FloatArray, period: int) -> FloatArray:
-            return np.asarray(reference.fertility.rate(age) * fertility_scale[period], dtype=float)
-
-        def mortality_male(age: FloatArray, period: int) -> FloatArray:
-            return np.asarray(
-                reference.mortality_male.rate(age) * mortality_scale[period], dtype=float
-            )
-
-        def mortality_female(age: FloatArray, period: int) -> FloatArray:
-            return np.asarray(
-                reference.mortality_female.rate(age) * mortality_scale[period], dtype=float
-            )
-
-        return TwoSexDemographicModel(solver, self.config.sex_ratio_male).simulate(
-            initial_male=reference.initial_male,
-            initial_female=reference.initial_female,
-            fertility_rate=fertility,
-            mortality_male=mortality_male,
-            mortality_female=mortality_female,
-            periods=fertility_scale.size,
-            dt=self.config.time_step_years,
-        )
-
-    def _unit_rate_offsets(
-        self, reference: ReferenceModelResult, simulation: SimulationResult
-    ) -> tuple[FloatArray, FloatArray]:
-        age = reference.age
-        periods = simulation.predicted_births.size
-        births = np.empty(periods, dtype=float)
-        deaths = np.empty(periods, dtype=float)
-        fertility = reference.fertility.rate(age)
-        mu_male = reference.mortality_male.rate(age)
-        mu_female = reference.mortality_female.rate(age)
-        for period in range(periods):
-            births[period] = self.config.time_step_years * float(
-                np.trapezoid(fertility * simulation.states_female[period], age)
-            )
-            deaths[period] = self.config.time_step_years * float(
-                np.trapezoid(
-                    mu_male * simulation.states_male[period]
-                    + mu_female * simulation.states_female[period],
-                    age,
-                )
-            )
-        return np.maximum(births, 1e-9), np.maximum(deaths, 1e-9)
 
     def fit(self, data: ProjectData) -> PDEConstrainedCalibration:
         reference = fit_reference_model(data, self.config)
@@ -137,7 +96,8 @@ class PDEConstrainedCalibrator:
         iterations = 0
         for _iteration in range(1, self.max_iterations + 1):
             iterations = _iteration
-            birth_offset, death_offset = self._unit_rate_offsets(reference, simulation)
+            birth_offset = np.maximum(simulation.predicted_births / fertility_scale, 1e-9)
+            death_offset = np.maximum(simulation.predicted_deaths / mortality_scale, 1e-9)
             birth_fit = PenalizedPoissonTrend(self.config.dynamic_penalty).fit(
                 observed_births, offset=birth_offset
             )

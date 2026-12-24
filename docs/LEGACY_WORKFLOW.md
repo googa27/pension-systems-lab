@@ -1,6 +1,6 @@
 # Chile Demographic PDE 🇨🇱
 
-A reproducible research project for estimating dynamic continuous-age fertility and mortality schedules from official Chilean grouped data and propagating them through a two-sex McKendrick–von Foerster PDE solved with finite elements.
+A reproducible research project for estimating dynamic continuous-age fertility and mortality schedules from official Chilean grouped data and propagating them through a two-sex McKendrick–von Foerster PDE.
 
 ## What is implemented
 
@@ -19,8 +19,8 @@ A reproducible research project for estimating dynamic continuous-age fertility 
   its initial proxy.
 - **Penalized Poisson spline rates**: continuous fertility and sex-specific mortality schedules are estimated on the log scale; mortality is constrained to be nondecreasing after age 40 to prevent an unsupported tail reversal from the coarse $85+$ exposure bin.
 - **Dynamic structural factors**: smooth monthly fertility and mortality multipliers are fitted by penalized Poisson likelihood.
-- **PDE-constrained calibration**: rate updates alternate with finite-element propagation of the age distribution.
-- **Finite elements**: P1 elements, implicit Euler, inflow boundary at age zero, natural old-age outflow, and transport stabilization are assembled with `scikit-fem`.
+- **PDE-constrained calibration**: rate updates alternate with PDE propagation of the age distribution.
+- **Age transport**: monthly age cells are shifted exactly along cohort lines, with exact births, deaths and outflow accounting; a P1 finite-element solver built with `scikit-fem` is an independent check.
 - **Bayesian model**: a damped Poisson local-linear-trend state-space model is fitted with NumPyro SVI in the notebook, with an optional NUTS implementation exposed by the package.
 - **Diagnostics and forecasting**: Poisson deviance, Pearson residuals, Ljung–Box tests, rolling-origin forecasts, posterior intervals, and intervention scenarios.
 
@@ -89,7 +89,7 @@ src/chile_demographic_pde/
 │   └── reconstruction.py # exact-bin descriptive Censo reconstruction
 ├── diagnostics/       # residual tests, backtests, interventions
 ├── dynamics/          # deterministic and Bayesian state-space trends
-├── pde/               # scikit-fem transport solver and two-sex PDE
+├── pde/               # exact-shift age transport, two-sex PDE, FEM check
 ├── rates/             # grouped Poisson spline estimators
 ├── config.py          # immutable validated configuration
 └── pipeline.py        # reference end-to-end fit

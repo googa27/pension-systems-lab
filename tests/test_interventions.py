@@ -1,4 +1,3 @@
-from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -36,17 +35,25 @@ def test_structural_interventions_move_the_expected_flows() -> None:
     )
 
 
-def test_scenario_keeps_the_calibrated_sex_ratio_and_diffusion() -> None:
+def test_scenario_keeps_the_calibrated_sex_ratio_and_grid() -> None:
     data = load_project_data(Path("data/processed"))
-    config = ModelConfig(age_nodes=81, sex_ratio_male=0.46, artificial_diffusion=0.2)
+    config = ModelConfig(age_nodes=81, sex_ratio_male=0.46)
     calibrated = PDEConstrainedCalibrator(config, max_iterations=1).fit(data)
     result = simulate_scenario(calibrated, years=1.0).simulation
-    # The age-0 density is the birth inflow, so its male share is the sex ratio at birth.
+    assert result.grid == calibrated.simulation.grid
+    # The first cell holds the births of the last month, less a few deaths per thousand a year.
     male, female = result.states_male[-1, 0], result.states_female[-1, 0]
-    np.testing.assert_allclose(male / (male + female), 0.46, rtol=1e-12)
+    np.testing.assert_allclose(male / (male + female), 0.46, rtol=1e-3)
 
-    less_diffusive = replace(
-        calibrated, config=config.model_copy(update={"artificial_diffusion": 0.015})
-    )
-    other = simulate_scenario(less_diffusive, years=1.0).simulation
-    assert not np.allclose(result.states_male[-1], other.states_male[-1], rtol=1e-6)
+
+def test_baseline_scenario_starts_from_the_observed_annual_flows() -> None:
+    data = load_project_data(Path("data/processed"))
+    calibrated = PDEConstrainedCalibrator(ModelConfig(age_nodes=81)).fit(data)
+    baseline = simulate_scenario(calibrated, years=1.0)
+    last_year = data.monthly.iloc[-12:]
+    # April has 3% more births and 5% fewer deaths than an average month, so holding the
+    # April multipliers would overstate yearly natural increase by about half.
+    np.testing.assert_allclose(baseline.annual_births, last_year["births_total"].sum(), rtol=0.01)
+    # Under constant rates the population ages, so deaths can only rise a little.
+    death_growth = baseline.annual_deaths[0] / last_year["deaths_total"].sum()
+    assert 1.0 < death_growth < 1.05

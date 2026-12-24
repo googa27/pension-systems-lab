@@ -3,9 +3,9 @@
 ## Current public baseline
 
 - Curated public Chile CSVs only.
-- Continuous-age fertility/mortality prototype with two-sex FEM propagation.
+- Continuous-age fertility/mortality prototype with two-sex age transport.
 - Chile CMF/finance/vital-statistics adapters retained for compatibility and tests.
-- Optional public `afp_operations` integration by installed dependency.
+- Synthetic dated policy fixture, contribution, account and annuity arithmetic.
 - Public README assets, publication guard, CI workflow, and architecture/publication tests.
 
 ## Near term
@@ -19,8 +19,7 @@
 
 1. Versioned data-source registry generated from public metadata.
 2. Stable Python API policy with deprecation warnings for research internals.
-3. Optional `afp_operations` extra once the public package is released and versioned.
-4. Resident single-age estimate ingestion when redistribution and source contracts are reviewed.
+3. Resident single-age estimate ingestion when redistribution and source contracts are reviewed.
 
 ## International planned, not ingested
 

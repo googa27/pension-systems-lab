@@ -14,9 +14,9 @@ Publish a hardened public research workbench for demographic and pension-system 
 ## In scope
 
 - Public package metadata and deterministic CLI entry point `pension-lab`.
-- Smoke-scale two-sex FEM scenario for fast verification.
+- Smoke-scale two-sex transport scenario for fast verification.
 - JSON data verification for the bundled curated public CSVs.
-- Optional public `afp_operations` integration via normal installed-package import only.
+- Synthetic dated policy fixture with contribution, account and annuity arithmetic.
 - Architecture guardrails for legacy size/fanout exceptions, import cycles, and layer boundaries.
 - Documentation of public API, roadmap, data governance, and source registry.
 
