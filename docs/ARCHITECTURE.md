@@ -6,8 +6,8 @@
 - **Dependency inversion**: the demographic model consumes rate callables rather than concrete estimator classes.
 - **Immutable configuration/results**: Pydantic configuration and frozen dataclasses prevent hidden mutation.
 - **Explicit observation layer**: grouped data never masquerade as point observations.
-- **Testability**: the FEM solver, integrator, estimators, coupled pipeline, Bayesian layer, forecasts, and interventions each have direct tests.
-- **Maintained numerical backends**: scikit-fem owns element assembly and nonzero Dirichlet elimination (`asm`, `condense`, `solve`; [official reference](https://scikit-fem.readthedocs.io/en/stable/api.html#skfem.utils.condense)). NumPyro owns SVI/NUTS inference. Array-based observation integrals, deterministic initialization, and posterior summaries are distinct from those backends. The FEM boundary rejects nonfinite configuration and step inputs before assembly.
+- **Testability**: the transport step, FEM solver, integrator, estimators, coupled pipeline, Bayesian layer, forecasts, and interventions each have direct tests.
+- **Maintained numerical backends**: scikit-fem owns the element and boundary assembly of the finite-element check (`asm`, `FacetBasis`, `solve`; [official reference](https://scikit-fem.readthedocs.io/en/stable/api.html)). NumPyro owns SVI/NUTS inference. Array-based observation integrals, deterministic initialization, and posterior summaries are distinct from those backends. The transport step and the FEM solver reject nonfinite configuration and inputs.
 - **Reproducibility**: curated public CSVs, `uv.lock`, a cleared notebook, and source URLs are bundled. Raw Excel/workbook redistribution is unresolved and is intentionally excluded from this public copy.
 
 ## Canonical semantic algebra
@@ -113,7 +113,7 @@ Curated public CSVs ──► validated `ProjectData`
         ├──► Censo exact-bin descriptive reconstruction ──► current initial proxy
         │                                                     │
         └──► monthly totals ──► smooth dynamic factors        ▼
-                                                   two-sex FEM PDE propagation
+                                                   two-sex PDE propagation
                                                               │
                                                      PDE-implied offsets
                                                               │
@@ -127,7 +127,6 @@ official resident single-age estimates ──► canonical resident-estimate sta
 ## Extension points
 
 - Replace the separable rate functions with tensor-product age–period splines when multiple age profiles become available.
-- Supply age-specific migration source callables without changing the FEM solver.
-- Replace `AgeTransportFEM` with another implementation satisfying the same `step` contract.
+- Supply age-specific migration callables without changing the transport step.
 - Add parity, region, cause of death, or socioeconomic state as coupled population compartments.
-- Replace block-coordinate fitting with differentiable sparse solves when a mature JAX FEM stack is justified.
+- Replace block-coordinate fitting with differentiable sparse solves when end-to-end gradients are justified.

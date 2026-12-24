@@ -14,6 +14,8 @@ Stable public surfaces for this publication pass:
 - `chile_demographic_pde.data.loaders.load_project_data`
 - `chile_demographic_pde.pde.fem.AgeTransportFEM`
 - `chile_demographic_pde.pde.model.TwoSexDemographicModel`
+- `chile_demographic_pde.pde.transport`: `AgeGrid`, `finite_volume_step`
+- `chile_demographic_pde.core.policy` and `chile_demographic_pde.core.finance`: dated policy fixtures, contributions, accounts and annuity factors
 - `chile_demographic_pde.cli.*_result` helpers for deterministic CLI payloads
 
 Other modules remain available for compatibility but should be treated as research internals unless documented by tests and future API notes.
@@ -30,9 +32,9 @@ pension-lab pension-demo
 ```
 
 - `capabilities`: public capability manifest, data policy, and model inventory.
-- `demo`: a small actual two-sex FEM smoke scenario; it does not execute the costly full notebook.
+- `demo`: a small actual two-sex transport smoke scenario; it does not execute the costly full notebook.
 - `verify-data`: validates curated CSV totals and emits file SHA-256 checksums.
-- `pension-demo`: imports the optional public `afp_operations` package if installed and invokes one of its public demo callables (`public_demo`, `demo`, or `run_demo`). If the dependency is absent, it returns a deterministic JSON status rather than using sibling paths or private internals. The `afp` extra is reserved so a future public package pin can be added after release without changing the CLI name.
+- `pension-demo`: posts one contribution under the synthetic `research.cl` policy fixture and quotes a pension from synthetic survival and discount assumptions.
 
 ## Projection disclaimer
 

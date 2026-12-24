@@ -6,7 +6,7 @@
 
 **Public project:** [Pension Systems — PDE & Bayesian Research](https://github.com/users/googa27/projects/36).
 
-Companion package: [`afp-operations`](https://github.com/googa27/afp-operations). Public home: <https://github.com/googa27/pension-systems-lab>.
+The policy, account and finite-volume code was ported from [`afp-operations`](https://github.com/googa27/afp-operations). Public home: <https://github.com/googa27/pension-systems-lab>.
 
 ## What is implemented now
 
@@ -15,8 +15,8 @@ Companion package: [`afp-operations`](https://github.com/googa27/afp-operations)
 | Importable package `chile_demographic_pde` | Implemented | Verified locally with `uv run python -c 'import chile_demographic_pde'`. |
 | CLI `pension-lab capabilities` | Implemented | Emits machine-readable scope and data policy. |
 | CLI `pension-lab verify-data` | Implemented | Checks bundled curated public CSV totals and SHA-256 manifests. |
-| CLI `pension-lab demo` | Implemented | Tiny deterministic two-sex FEM smoke scenario. |
-| CLI `pension-lab pension-demo` | Implemented boundary | Optional public `afp_operations` dependency; returns a graceful unavailable status when absent. |
+| CLI `pension-lab demo` | Implemented | Tiny deterministic two-sex age-transport smoke scenario. |
+| CLI `pension-lab pension-demo` | Implemented | Contribution, account and annuity arithmetic on a synthetic policy fixture. |
 | Numeric verification | Implemented in tests | Default test suite includes 1,390+ passing tests, architecture checks, notebook/report tests, and MCMC/JAX CPU gates. |
 | International data ingestion | Roadmap | Registry targets only; no international datasets are bundled here. |
 | Official legal/current-law engine | Not a goal | Regulations are documented as dated source context only. |

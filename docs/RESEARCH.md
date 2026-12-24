@@ -11,14 +11,14 @@ Country/year/group partial pooling and time-varying log-mortality rates can prop
 | Capability | Selected library | Alternatives / selection reason | Adapter boundary |
 |---|---|---|---|
 | Sparse linear algebra and reference numerics | NumPy / SciPy | Maintained numerical primitives; no handwritten sparse solver | Arrays, grids and residual reports |
-| 1D finite elements | scikit-fem | Lightweight assembly with explicit weak forms; FEniCSx/DOLFINx is heavier for this slice | P1 assembly plus SciPy solve; stabilization is explicit |
-| Hierarchical inference | NumPyro / JAX | Differentiable model/NUTS; PyMC and Stan are valid alternative backends | Optional AFP imports; posterior arrays and diagnostics |
+| 1D finite elements | scikit-fem | Lightweight assembly with explicit weak forms; FEniCSx/DOLFINx is heavier for this slice | Independent check of the exact cohort shift; P1 assembly plus SciPy solve |
+| Hierarchical inference | NumPyro / JAX | Differentiable model/NUTS; PyMC and Stan are valid alternative backends | Posterior arrays and diagnostics |
 | MCMC diagnostics | ArviZ | Standard R-hat/ESS/PPC vocabulary | Planned acceptance gate; a smoke run is not accepted calibration |
 | Aggregate tables and typed data | pandas / Pandera / Pydantic / xarray (lab) | Maintained schema/semantic primitives rather than a new dataframe framework | Source-acquisition and canonical-data contracts |
 | Artifacts | Matplotlib / nbformat / nbclient (lab) | Reproducible figures and executable notebooks | Read-only model/data consumer |
 | Monetary arithmetic | Python Decimal | Base-10 deterministic rounding; not binary float for account amounts | Research policy/account domain |
 
-Domain code owns policy fixtures, explicit units and classifications, boundary assumptions, workflow composition, and evidence. It does **not** own a new inference engine, dataframe, sparse solver or FEM assembly framework. AFP's custom upwind finite-volume composition is justified by the small transparent age-transport contract and is tested against characteristic and physical mass-balance controls.
+Domain code owns policy fixtures, explicit units and classifications, boundary assumptions, workflow composition, and evidence. It does **not** own a new inference engine, dataframe, sparse solver or FEM assembly framework. The custom upwind finite-volume step is justified by the small transparent age-transport contract and is tested against characteristic and physical mass-balance controls.
 
 ## Primary software sources
 

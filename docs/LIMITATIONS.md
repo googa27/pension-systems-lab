@@ -33,11 +33,12 @@
 
 ## Statistical limitations
 
-- Sixteen months are not enough to distinguish trend, seasonality, shocks, and registration revisions reliably.
+- Sixteen months are not enough to distinguish trend, seasonality, shocks, and registration revisions reliably. Scenarios therefore hold the mean multiplier of the last 12 months, not a fitted seasonal term.
 - Penalized latent monthly factors can fit the observed totals closely; naïve residual degrees of freedom overstate certainty.
 - Intervention multipliers are scenarios, not causal effects.
 - No cause-specific competing risks, parity structure, region, education, or nationality are included.
-- The legacy FEM transport solver uses small artificial diffusion and clips tiny negative numerical states after each solve. This is a pragmatic stabilization/guardrail, not a proof that the scheme is rigorously positivity preserving for arbitrary rates, grids, or time steps.
+- Births of a step are computed from the female population at the start of the step, which is first order in the time step.
+- The separate finite-element solver, used only as a check, is not positivity preserving; its undershoots are returned unclipped.
 - The optional NumPyro MCMC path is suitable only as a short research diagnostic in this public candidate unless rerun with multiple chains, convergence diagnostics, and domain calibration review. A short single-chain run has undefined R-hat and is not an accepted policy calibration.
 
 ## Highest-value next data
