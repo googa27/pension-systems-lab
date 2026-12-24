@@ -2,18 +2,19 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import NDArray
 
 from chile_demographic_pde.calibration.pde_constrained import PDEConstrainedCalibration
-from chile_demographic_pde.pde.fem import AgeTransportFEM
-from chile_demographic_pde.pde.model import SimulationResult, TwoSexDemographicModel
+from chile_demographic_pde.pde.model import (
+    AgeFunction,
+    SimulationResult,
+    TwoSexDemographicModel,
+)
 
 FloatArray = NDArray[np.float64]
-AgeMultiplier = Callable[[FloatArray], FloatArray]
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -27,7 +28,7 @@ class ScenarioResult:
     annual_deaths: FloatArray
 
 
-def fertility_boost(lower: float, upper: float, multiplier: float) -> AgeMultiplier:
+def fertility_boost(lower: float, upper: float, multiplier: float) -> AgeFunction:
     if lower < 0.0 or upper <= lower or multiplier <= 0.0:
         raise ValueError("Invalid fertility intervention")
 
@@ -37,7 +38,7 @@ def fertility_boost(lower: float, upper: float, multiplier: float) -> AgeMultipl
     return intervention
 
 
-def mortality_reduction(lower: float, upper: float, multiplier: float) -> AgeMultiplier:
+def mortality_reduction(lower: float, upper: float, multiplier: float) -> AgeFunction:
     if lower < 0.0 or upper <= lower or not 0.0 < multiplier <= 1.0:
         raise ValueError("Invalid mortality intervention")
 
@@ -45,10 +46,6 @@ def mortality_reduction(lower: float, upper: float, multiplier: float) -> AgeMul
         return np.where((age >= lower) & (age < upper), multiplier, 1.0)
 
     return intervention
-
-
-def _ones(age: FloatArray) -> FloatArray:
-    return np.ones_like(age)
 
 
 def _annual_aggregate(values: FloatArray, periods_per_year: int) -> FloatArray:
@@ -67,70 +64,42 @@ def simulate_scenario(
     calibration: PDEConstrainedCalibration,
     *,
     years: float = 10.0,
-    fertility_multiplier: AgeMultiplier | None = None,
-    mortality_multiplier: AgeMultiplier | None = None,
+    fertility_multiplier: AgeFunction | None = None,
+    mortality_multiplier: AgeFunction | None = None,
 ) -> ScenarioResult:
-    """Hold fitted period effects fixed and propagate a structural intervention.
+    """Hold the fitted period effects of an average month and apply an intervention.
 
     These are conditional scenarios, not unconditional population projections:
-    age-specific migration remains zero and future rate multipliers are held at
-    their latest smoothed value unless a counterfactual multiplier is supplied.
+    age-specific migration remains zero and the future rate multipliers are held at
+    their mean over the last year of periods, so the season of the last month is not
+    projected, unless a counterfactual multiplier is supplied.
     """
 
     if years <= 0.0:
         raise ValueError("years must be positive")
-    cfg = calibration.reference
-    dt = 1.0 / 12.0
-    periods = max(round(years / dt), 1)
-    solver = AgeTransportFEM(
-        maximum_age=float(cfg.age[-1]),
-        nodes=cfg.age.size,
-        artificial_diffusion=calibration.config.artificial_diffusion,
-    )
-    fertility_effect = _ones if fertility_multiplier is None else fertility_multiplier
-    mortality_effect = _ones if mortality_multiplier is None else mortality_multiplier
-    latest_fertility_scale = float(calibration.fertility_scale[-1])
-    latest_mortality_scale = float(calibration.mortality_scale[-1])
+    reference = calibration.reference
+    grid = calibration.simulation.grid
+    periods_per_year = round(1.0 / grid.step)
+    if calibration.fertility_scale.size < periods_per_year:
+        raise ValueError("scenarios need a calibrated year to average the season")
+    periods = max(round(years * periods_per_year), 1)
 
-    def fertility(age: FloatArray, _period: int) -> FloatArray:
-        return (
-            calibration.reference.fertility.rate(age)
-            * latest_fertility_scale
-            * fertility_effect(age)
-        )
+    def with_effect(rate: AgeFunction, effect: AgeFunction | None) -> AgeFunction:
+        return rate if effect is None else lambda age: rate(age) * effect(age)
 
-    def mortality_male(age: FloatArray, _period: int) -> FloatArray:
-        return (
-            calibration.reference.mortality_male.rate(age)
-            * latest_mortality_scale
-            * mortality_effect(age)
-        )
-
-    def mortality_female(age: FloatArray, _period: int) -> FloatArray:
-        return (
-            calibration.reference.mortality_female.rate(age)
-            * latest_mortality_scale
-            * mortality_effect(age)
-        )
-
-    simulation = TwoSexDemographicModel(solver, calibration.config.sex_ratio_male).simulate(
-        initial_male=calibration.simulation.states_male[-1],
-        initial_female=calibration.simulation.states_female[-1],
-        fertility_rate=fertility,
-        mortality_male=mortality_male,
-        mortality_female=mortality_female,
-        periods=periods,
-        dt=dt,
-    )
-    population_total = np.trapezoid(
-        simulation.states_male + simulation.states_female,
-        solver.age,
-        axis=1,
+    simulation = TwoSexDemographicModel(grid, calibration.config.sex_ratio_male).simulate_separable(
+        calibration.simulation.states_male[-1],
+        calibration.simulation.states_female[-1],
+        with_effect(reference.fertility.rate, fertility_multiplier),
+        with_effect(reference.mortality_male.rate, mortality_multiplier),
+        with_effect(reference.mortality_female.rate, mortality_multiplier),
+        np.full(periods, np.mean(calibration.fertility_scale[-periods_per_year:])),
+        np.full(periods, np.mean(calibration.mortality_scale[-periods_per_year:])),
     )
     return ScenarioResult(
         simulation=simulation,
-        age=solver.age,
-        population_total=np.asarray(population_total, dtype=float),
-        annual_births=_annual_aggregate(simulation.predicted_births, 12),
-        annual_deaths=_annual_aggregate(simulation.predicted_deaths, 12),
+        age=grid.cell_centers,
+        population_total=simulation.population_total,
+        annual_births=_annual_aggregate(simulation.predicted_births, periods_per_year),
+        annual_deaths=_annual_aggregate(simulation.predicted_deaths, periods_per_year),
     )

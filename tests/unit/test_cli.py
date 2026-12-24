@@ -15,12 +15,12 @@ def test_capabilities_manifest_is_public_and_deterministic() -> None:
     assert payload["status"] == "research_prototype_not_official_projection"
 
 
-def test_demo_runs_actual_two_sex_fem_smoke() -> None:
+def test_demo_runs_actual_two_sex_transport_smoke() -> None:
     result = demo_result()
     assert result.exit_code == 0
     payload = result.payload
-    assert payload["scenario"] == "small_two_sex_fem_smoke"
-    assert payload["age_nodes"] == 13
+    assert payload["scenario"] == "small_two_sex_transport_smoke"
+    assert payload["age_cells"] == 24
     assert payload["periods"] == 4
     assert payload["nonnegative"] is True
     assert payload["births_total"] > 0.0

@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from scipy.sparse import csc_matrix
-from skfem import Basis, BilinearForm, ElementLineP1, MeshLine, asm, condense, solve
+from skfem import Basis, BilinearForm, ElementLineP1, FacetBasis, MeshLine, asm, solve
 from skfem.helpers import dot, grad
 
 FloatArray = NDArray[np.float64]
@@ -35,10 +35,11 @@ class AgeTransportFEM:
     """P1 FEM with implicit Euler and optional artificial diffusion.
 
     It solves ``n_t + n_a = -mu n + source`` on ``[0, maximum_age]``.
-    The age-zero inflow is imposed strongly as a Dirichlet condition.  The
-    right boundary is natural outflow.  Small negative values caused by the
-    unstabilized transport operator are clipped after solving; the provided
-    diffusion parameter should be chosen large enough that clipping is tiny.
+    The age-zero inflow ``b`` is imposed weakly by adding ``dt u(0) v(0)`` to the
+    operator and ``dt b v(0)`` to the load; the right boundary is natural outflow.
+    Testing with ``v = 1`` shows that every step balances births, deaths and outflow.
+    The scheme is not positivity preserving, and undershoots are returned as solved
+    because clipping them would create people.
     """
 
     def __init__(
@@ -58,6 +59,9 @@ class AgeTransportFEM:
         self._mass = csc_matrix(asm(_mass, self.basis))
         self._advection = csc_matrix(asm(_advection, self.basis))
         self._diffusion = csc_matrix(asm(_diffusion, self.basis))
+        inflow_facet = self.mesh.facets_satisfying(lambda x: x[0] == 0.0, boundaries_only=True)
+        inflow_basis = FacetBasis(self.mesh, ElementLineP1(), facets=inflow_facet)
+        self._inflow = csc_matrix(asm(_mass, inflow_basis))
 
     def step(
         self,
@@ -83,15 +87,7 @@ class AgeTransportFEM:
             raise ValueError("mortality and inflow must be nonnegative; dt must be positive")
         reaction = csc_matrix(asm(_reaction, self.basis, mu=self.basis.interpolate(hazard)))
         operator = self._mass + dt * (
-            self._advection + reaction + self.artificial_diffusion * self._diffusion
+            self._advection + self._inflow + reaction + self.artificial_diffusion * self._diffusion
         )
-        rhs = np.asarray(self._mass @ population + dt * (self._mass @ source_vector), dtype=float)
-
-        # Delegate nonzero Dirichlet elimination and expansion to scikit-fem.
-        boundary_values = np.zeros_like(population)
-        boundary_values[0] = inflow
-        inflow_dofs = self.basis.get_dofs(lambda x: x[0] == 0.0)
-        solution = np.asarray(
-            solve(*condense(operator, rhs, x=boundary_values, D=inflow_dofs)), dtype=float
-        )
-        return np.maximum(solution, 0.0)
+        load = self._mass @ source_vector + self._inflow @ np.full_like(population, inflow)
+        return np.asarray(solve(operator, self._mass @ population + dt * load), dtype=float)

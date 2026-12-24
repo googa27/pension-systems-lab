@@ -12,6 +12,7 @@ from chile_demographic_pde.data.loaders import ProjectData
 from chile_demographic_pde.diagnostics.residuals import DiagnosticReport
 from chile_demographic_pde.dynamics.penalized_trend import TrendForecast
 from chile_demographic_pde.pde.model import SimulationResult
+from chile_demographic_pde.pde.transport import AgeGrid
 from chile_demographic_pde.pipeline import ReferenceModelResult
 from chile_demographic_pde.rates.poisson_spline import (
     FittedBinnedPoissonSplineRate,
@@ -31,7 +32,9 @@ def _dynamics_result() -> TrendForecast:
 
 def _pde_result() -> SimulationResult:
     values = np.array([1.0, 2.0])
-    return SimulationResult(values, values, values, values, values)
+    return SimulationResult(
+        AgeGrid(0.0, 2.0, 1.0), values, values, values, values, values, outflow=values
+    )
 
 
 def _rate_result() -> FittedBinnedPoissonSplineRate:

@@ -4,19 +4,27 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import importlib
 import json
 import sys
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
 from chile_demographic_pde import __version__
+from chile_demographic_pde.core.finance import (
+    Account,
+    annuity_factor,
+    calculate_contribution,
+    money,
+)
+from chile_demographic_pde.core.policy import get_policy
 from chile_demographic_pde.data.loaders import load_project_data
-from chile_demographic_pde.pde.fem import AgeTransportFEM
 from chile_demographic_pde.pde.model import TwoSexDemographicModel
+from chile_demographic_pde.pde.transport import AgeGrid
 
 _SOURCE_ROOT = Path(__file__).resolve().parents[2]
 _SITE_PACKAGES_ROOT = Path(__file__).resolve().parents[1]
@@ -49,6 +57,8 @@ def _json_default(value: object) -> object:
         return value.item()
     if isinstance(value, Path):
         return value.as_posix()
+    if isinstance(value, (date, Decimal)):
+        return str(value)
     raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
 
 
@@ -80,51 +90,50 @@ def capabilities_result() -> CliResult:
             "raw_excel_workbooks_bundled": False,
         },
         "models": [
-            "two_sex_mckendrick_von_foerster_fem",
+            "two_sex_mckendrick_von_foerster_characteristics",
             "grouped_poisson_spline_rates",
             "penalized_poisson_trends",
             "typed_demographic_cube",
-            "public_afp_operations_optional_integration",
+            "synthetic_pension_policy_accounts_and_annuities",
         ],
     }
     return CliResult(0, payload)
 
 
 def demo_result() -> CliResult:
-    """Run a tiny deterministic two-sex FEM scenario for smoke testing."""
+    """Run a tiny deterministic two-sex transport scenario for smoke testing."""
 
-    solver = AgeTransportFEM(maximum_age=6.0, nodes=13, artificial_diffusion=0.002)
-    age = solver.age
+    grid = AgeGrid(0.0, 6.0, 0.25)
+    age = grid.cell_centers
     initial_male = 950.0 * np.exp(-0.5 * ((age - 2.8) / 1.25) ** 2) + 45.0
     initial_female = 980.0 * np.exp(-0.5 * ((age - 2.6) / 1.20) ** 2) + 48.0
 
-    def fertility(grid: np.ndarray, _period: int) -> np.ndarray:
-        return 0.030 * np.exp(-0.5 * ((grid - 2.4) / 0.80) ** 2)
+    def fertility(ages: np.ndarray, _period: int) -> np.ndarray:
+        return 0.030 * np.exp(-0.5 * ((ages - 2.4) / 0.80) ** 2)
 
-    def mortality_male(grid: np.ndarray, _period: int) -> np.ndarray:
-        return 0.010 + 0.004 * grid
+    def mortality_male(ages: np.ndarray, _period: int) -> np.ndarray:
+        return 0.010 + 0.004 * ages
 
-    def mortality_female(grid: np.ndarray, _period: int) -> np.ndarray:
-        return 0.008 + 0.003 * grid
+    def mortality_female(ages: np.ndarray, _period: int) -> np.ndarray:
+        return 0.008 + 0.003 * ages
 
-    result = TwoSexDemographicModel(solver, sex_ratio_male=0.5053).simulate(
+    result = TwoSexDemographicModel(grid, sex_ratio_male=0.5053).simulate(
         initial_male=initial_male,
         initial_female=initial_female,
         fertility_rate=fertility,
         mortality_male=mortality_male,
         mortality_female=mortality_female,
         periods=4,
-        dt=0.25,
     )
     payload: dict[str, Any] = {
-        "scenario": "small_two_sex_fem_smoke",
-        "age_nodes": int(age.size),
+        "scenario": "small_two_sex_transport_smoke",
+        "age_cells": grid.n_cells,
         "periods": 4,
-        "dt_years": 0.25,
+        "dt_years": grid.step,
         "births_total": round(float(result.predicted_births.sum()), 6),
         "deaths_total": round(float(result.predicted_deaths.sum()), 6),
-        "final_male_total": round(float(np.trapezoid(result.states_male[-1], age)), 6),
-        "final_female_total": round(float(np.trapezoid(result.states_female[-1], age)), 6),
+        "final_male_total": round(grid.step * float(result.states_male[-1].sum()), 6),
+        "final_female_total": round(grid.step * float(result.states_female[-1].sum()), 6),
         "nonnegative": bool(
             np.min(result.states_male) >= 0.0 and np.min(result.states_female) >= 0.0
         ),
@@ -194,52 +203,34 @@ def verify_data_result(data_dir: Path = DATA_DIR) -> CliResult:
 
 
 def pension_demo_result() -> CliResult:
-    """Invoke the optional public ``afp_operations`` demo when installed."""
+    """Post one synthetic contribution and quote a pension from synthetic assumptions."""
 
-    try:
-        module = importlib.import_module("afp_operations")
-    except ModuleNotFoundError:
-        return CliResult(
-            0,
-            {
-                "status": "optional_dependency_not_installed",
-                "dependency": "afp_operations",
-                "installation": "Install the public afp-operations package separately; see docs/ECOSYSTEM.md",
-                "message": "Install the public afp_operations package to run its pension demo.",
-            },
-        )
-
-    for attribute in ("public_demo", "demo", "run_demo"):
-        candidate = getattr(module, attribute, None)
-        if callable(candidate):
-            value = candidate()
-            return CliResult(
-                0,
-                {
-                    "status": "ok",
-                    "dependency": "afp_operations",
-                    "entrypoint": f"afp_operations.{attribute}",
-                    "result": value,
-                },
-            )
-    return CliResult(
-        1,
-        {
-            "status": "missing_public_demo",
-            "dependency": "afp_operations",
-            "message": "Imported afp_operations but found no callable public_demo, demo, or run_demo.",
-        },
-    )
+    policy = get_policy("research.cl", date(2026, 1, 31))
+    contribution = calculate_contribution(Decimal("1000.00"), policy)
+    account = Account()
+    account.post_contribution(contribution.account_contribution)
+    factor = annuity_factor([Decimal("1"), Decimal("0.96"), Decimal("0.91")], Decimal("0.02"))
+    payload: dict[str, Any] = {
+        "status": "ok",
+        "research_only": True,
+        "policy": asdict(policy),
+        "contribution": asdict(contribution),
+        "worker_charge": contribution.worker_charge,
+        "account_balance": account.balance,
+        "annuity_factor": factor,
+        "annual_pension": money(account.balance / factor),
+    }
+    return CliResult(0, payload)
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="pension-lab")
     subparsers = parser.add_subparsers(dest="command", required=True)
     subparsers.add_parser("capabilities", help="Print deterministic public capability JSON.")
-    subparsers.add_parser("demo", help="Run a tiny deterministic two-sex FEM demo.")
+    subparsers.add_parser("demo", help="Run a tiny deterministic two-sex transport demo.")
     subparsers.add_parser("verify-data", help="Validate bundled curated public CSVs and checksums.")
     subparsers.add_parser(
-        "pension-demo", help="Invoke optional public afp_operations demo if installed."
+        "pension-demo", help="Post a synthetic contribution and quote a synthetic pension."
     )
     return parser
 

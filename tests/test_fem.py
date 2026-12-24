@@ -49,7 +49,6 @@ def test_fem_preserves_constant_steady_profile_with_nonzero_inflow() -> None:
     state = np.full(solver.age.shape, 3.0)
     for _ in range(10):
         state = solver.step(state, np.zeros_like(state), inflow=3.0, dt=0.1)
-    assert state[0] == 3.0
     np.testing.assert_allclose(state, 3.0, atol=2e-13)
     assert np.trapezoid(state, solver.age) == pytest.approx(6.0)
 
@@ -65,6 +64,15 @@ def test_fem_converges_over_fixed_time_to_mortality_characteristics() -> None:
             state = solver.step(state, np.full_like(age, 0.1), inflow=0.0, dt=dt)
         exact = np.exp(-(((age - 5.0) / 0.8) ** 2)) * np.exp(-0.1)
         errors.append(np.sqrt(np.trapezoid((state - exact) ** 2, age)))
-        assert state[0] == 0.0
+        assert state[0] == pytest.approx(0.0, abs=1e-9)
     assert errors[1] < 0.65 * errors[0]
     assert errors[2] < 0.65 * errors[1]
+
+
+def test_fem_newborn_inflow_conserves_mass() -> None:
+    solver = AgeTransportFEM()
+    state = np.zeros_like(solver.age)
+    for _ in range(12):
+        state = solver.step(state, np.zeros_like(state), inflow=1_000.0, dt=1.0 / 12.0)
+    # One year of 1,000 births a year, no deaths and nobody near the maximum age.
+    assert np.trapezoid(state, solver.age) == pytest.approx(1_000.0, rel=1e-9)

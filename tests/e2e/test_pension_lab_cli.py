@@ -1,12 +1,9 @@
 from __future__ import annotations
 
-import importlib.util
 import json
 import subprocess
 from pathlib import Path
 from typing import Any
-
-import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 PENSION_LAB = ROOT / ".venv" / "bin" / "pension-lab"
@@ -30,33 +27,17 @@ def test_console_script_capabilities_and_demo() -> None:
     assert "demo" in capabilities["commands"]
 
     demo = _run_pension_lab("demo")
-    assert demo["scenario"] == "small_two_sex_fem_smoke"
+    assert demo["scenario"] == "small_two_sex_transport_smoke"
     assert demo["nonnegative"] is True
 
 
-def test_console_script_pension_demo_is_public_optional_integration() -> None:
+def test_console_script_pension_demo_credits_the_full_contribution() -> None:
     payload = _run_pension_lab("pension-demo")
-    assert payload["dependency"] == "afp_operations"
-    assert payload["status"] in {
-        "ok",
-        "optional_dependency_not_installed",
-        "missing_public_demo",
-    }
-    assert "sibling" not in json.dumps(payload).lower()
-
-
-def test_installed_afp_operations_demo_through_public_cli_contract() -> None:
-    if importlib.util.find_spec("afp_operations") is None:
-        pytest.skip("optional public afp_operations package is not installed")
-
-    payload = _run_pension_lab("pension-demo")
-
-    assert payload["dependency"] == "afp_operations"
     assert payload["status"] == "ok"
-    assert payload["entrypoint"] in {
-        "afp_operations.public_demo",
-        "afp_operations.demo",
-        "afp_operations.run_demo",
-    }
-    assert "result" in payload
-    assert "sibling" not in json.dumps(payload).lower()
+    assert payload["research_only"] is True
+    assert payload["policy"]["official"] is False
+    assert payload["contribution"]["account_contribution"] == "100.00"
+    assert payload["worker_charge"] == "112.00"
+    assert payload["account_balance"] == "100.00"
+    # 100.00 / (1 + 0.96 / 1.02 + 0.91 / 1.02**2)
+    assert payload["annual_pension"] == "35.51"

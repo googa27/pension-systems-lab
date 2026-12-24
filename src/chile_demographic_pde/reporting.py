@@ -51,14 +51,14 @@ the more honest predictive benchmark.
 
 {scenarios_markdown}
 
-These are model interventions with future rate multipliers held fixed and
-age-specific migration set to zero. They are neither official INE projections
+These are model interventions with future rate multipliers held at their mean over
+the last 12 months and age-specific migration set to zero. They are neither official INE projections
 nor causal estimates.
 
 ## Scientific interpretation
 
 1. The age-bin likelihood must integrate rate times exposure; treating grouped counts as point evaluations is wrong.
-2. The FEM state equation makes cohort ageing and the birth inflow boundary part of the fit rather than an afterthought.
+2. The PDE state equation makes cohort ageing and the birth inflow boundary part of the fit rather than an afterthought.
 3. Only one detailed age profile is bundled, so dynamic age-period interactions are not identified; the model uses a fixed age shape times a monthly structural multiplier.
 4. Censo-enumerated grouped counts are not resident-population estimates. The optional descriptive interpolation preserves every official total exactly, while its within-bin shape remains grid-dependent.
 5. The open 85+ exposure bin cannot identify extreme-age hazard curvature. The nondecreasing mortality-tail constraint and the model-domain truncation at age 105 are explicit assumptions.
