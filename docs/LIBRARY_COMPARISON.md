@@ -18,7 +18,7 @@
 | **NumPyro** | NUTS/SVI on JAX, composable structural state-space models, fast small Bayesian models | Sparse FEM solves are not automatically differentiable through SciPy | **Chosen** for Bayesian time factors |
 | PyMC | Excellent modeling ergonomics, diagnostics and broad community | Heavier stack; no particular advantage for this small JAX-oriented layer | Strong alternative |
 | Stan / CmdStanPy | Robust HMC and mature diagnostics | More friction for custom Python-side PDE coupling | Strong alternative if the dynamic layer is separated from the PDE |
-| statsmodels | Reliable diagnostic tests and conventional time-series tooling | Not a PDE inference framework | **Chosen** for Ljung–Box diagnostics |
+| statsmodels | Reliable diagnostic tests and conventional time-series tooling | Not a PDE inference framework | **Chosen** for Ljung–Box diagnostics and for separating observation noise from trend innovations |
 
 ## Demography-specific alternatives
 
